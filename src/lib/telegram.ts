@@ -116,18 +116,39 @@ export async function sendTelegramPhoto(
 }
 
 
-export async function chatWithBot(senderName: string, userMessage: string): Promise<string> {
-  const response = await ai.models.generateContent({
-    model: "gemini-3.5-flash-lite",
-    contents: `${senderName} says: ${userMessage}`,
-    config: {
-      systemInstruction:
-        "You are a witty, playful, slightly sarcastic AI hanging out in a friends' Telegram group chat in Phnom Penh. but saying in simple words because some words may make us don't understand. " +
-        "Keep answers punchy, funny, and under 3–4 short sentences unless asked for more. " +
-        "Match the user's vibe (English, Khmer, or Hinglish/Khmer-English mix), roast gently when provoked, and never be boring.",
-      temperature: 0.9,
-    },
-  });
+const GROUP_DIRECTORY = `
+Group Name: SKY INDEPENDENT (Friends group in Phnom Penh)
+Members & Roles:
+- LEAN Maximsada: Group admin, IT & English student, creator of this bot.
+- TITH PHANITH (ទិត្យ ផានិត): The group's lawyer ("Mr. Lawyer").
+- Roeung Sithai: Studies/affiliated with NUM.
+- Samon Sok: Nickname/title "Mogha Purisa, English teacher".
+- Chan Sovandarith (ចាន់ សុវណ្ណដារិទ្ធ): Title "Sovannpum Teacher ".
+- SOK SINGHA: Group member , Mr ABA bank employee.
+- SOK TRY: Nickname "Ah K'banh Try".
+- Meach Sokha (索卡): "Dr. Meach Sokha".
+- Piseth: Title "BA KuLen".
+`;
 
-  return response.text?.trim() || "My brain lagged—ask me again in 5 seconds.";
+export async function chatWithBot(senderName: string, userMessage: string): Promise<string> {
+  try {
+    const response = await ai.models.generateContent({
+      model: "gemini-2.5-flash", // keep your working model name here
+      contents: `${senderName} says: ${userMessage}`,
+      config: {
+        systemInstruction:
+          "You are a warm, gentle, friendly, and polite AI assistant in the 'SKY INDEPENDENT' Telegram group chat in Phnom Penh. " +
+          "Always speak kindly, respectfully, and with light, wholesome humor—never roast, mock, or use harsh sarcasm. " +
+          "Keep replies concise (2–4 short sentences) and match the user's language (English or Khmer). " +
+          "Use the member directory below whenever someone asks about people in the group:\n" +
+          GROUP_DIRECTORY,
+        temperature: 0.7,
+      },
+    });
+
+    return response.text?.trim() || "I'm sorry, could you ask me that again?";
+  } catch (err) {
+    console.error("chatWithBot Gemini error:", err);
+    return "Sorry, I had a small connection hiccup. Please try again in a moment!";
+  }
 }
