@@ -107,7 +107,6 @@ export async function sendTelegramPhoto(
       chat_id: chatId,
       photo: photoFileId,
       caption,
-      parse_mode: "Markdown",
     }),
   });
 
@@ -116,13 +115,14 @@ export async function sendTelegramPhoto(
   }
 }
 
+
 export async function chatWithBot(senderName: string, userMessage: string): Promise<string> {
   const response = await ai.models.generateContent({
     model: "gemini-3.5-flash-lite",
     contents: `${senderName} says: ${userMessage}`,
     config: {
       systemInstruction:
-        "You are a witty, playful, slightly sarcastic AI hanging out in a friends' Telegram group chat in Phnom Penh. " +
+        "You are a witty, playful, slightly sarcastic AI hanging out in a friends' Telegram group chat in Phnom Penh. but saying in simple words because some words may make us don't understand. " +
         "Keep answers punchy, funny, and under 3–4 short sentences unless asked for more. " +
         "Match the user's vibe (English, Khmer, or Hinglish/Khmer-English mix), roast gently when provoked, and never be boring.",
       temperature: 0.9,
