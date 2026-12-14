@@ -133,7 +133,7 @@ Members & Roles:
 export async function chatWithBot(senderName: string, userMessage: string): Promise<string> {
   try {
     const response = await ai.models.generateContent({
-      model: "gemini-2.5-flash", // keep your working model name here
+      model: "gemini-3.5-flash-lite", // keep your working model name here
       contents: `${senderName} says: ${userMessage}`,
       config: {
         systemInstruction:
