@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { supabase, sendTelegramMessage, generateTodaySummary, askGroupChat } from "@/lib/telegram";
+import { supabase, sendTelegramMessage, generateTodaySummary, askGroupChat, sendTelegramPhoto } from "@/lib/telegram";
 
 export async function POST(req: NextRequest) {
   const secret = req.headers.get("x-telegram-bot-api-secret-token");
@@ -76,6 +76,99 @@ export async function POST(req: NextRequest) {
     }
   }
 
+    // Extract highest-resolution photo if attached or replied to
+  const photos = msg.photo || msg.reply_to_message?.photo;
+  const highestResPhoto = Array.isArray(photos) ? photos[photos.length - 1] : null;
+
+  // 2.5 Handle /setqr (send QR photo with caption "/setqr" or reply "/setqr" to a QR photo)
+  if (/^\/setqr(@\w+)?(\s|$)/i.test(trimmed)) {
+    if (!highestResPhoto) {
+      await sendTelegramMessage(
+        msg.chat.id,
+        "Send your payment QR photo with the caption `/setqr` (or reply `/setqr` to your QR image)."
+      );
+      return NextResponse.json({ ok: true });
+    }
+
+    const { error } = await supabase.from("member_payment_qrs").upsert({
+      user_id: msg.from.id,
+      username: msg.from.username || null,
+      display_name: senderName,
+      qr_file_id: highestResPhoto.file_id,
+      updated_at: new Date().toISOString(),
+    });
+
+    if (error) {
+      console.error("Error saving QR:", error);
+      await sendTelegramMessage(msg.chat.id, "Failed to save QR code. Please try again.");
+    } else {
+      await sendTelegramMessage(
+        msg.chat.id,
+        `Saved payment QR for *${senderName}*! Next time you pay, use \`/split <amount> @member1 @member2\`.`
+      );
+    }
+    return NextResponse.json({ ok: true });
+  }
+
+  // 2.6 Handle /split <amount> <@mentions or number_of_people>
+  const splitMatch = trimmed.match(/^\/split(@\w+)?\s+([\d.]+)\s+(.+)$/i);
+  if (splitMatch) {
+    const totalAmount = parseFloat(splitMatch[2]);
+    const participantsRaw = splitMatch[3].trim();
+
+    if (isNaN(totalAmount) || totalAmount <= 0) {
+      await sendTelegramMessage(msg.chat.id, "Usage: `/split 18.50 @user1 @user2` or `/split 18.50 4`");
+      return NextResponse.json({ ok: true });
+    }
+
+    // Check if user passed a headcount (e.g. "/split 20 4") or tagged people ("/split 20 @a @b")
+    const headcount = /^\d+$/.test(participantsRaw) ? parseInt(participantsRaw, 10) : null;
+    const mentions = participantsRaw.match(/@\w+/g) || [];
+
+    // Include the payer in the split when tagging others (e.g. payer + 3 tagged = 4 people)
+    const totalPeople = headcount ?? mentions.length + 1;
+
+    if (totalPeople < 2) {
+      await sendTelegramMessage(
+        msg.chat.id,
+        "Please tag at least one friend or enter total people (e.g. `/split 15 @friend` or `/split 15 3`)."
+      );
+      return NextResponse.json({ ok: true });
+    }
+
+    const perPerson = (totalAmount / totalPeople).toFixed(2);
+
+    // Fetch payer's saved QR code
+    const { data: qrRecord } = await supabase
+      .from("member_payment_qrs")
+      .select("qr_file_id, display_name")
+      .eq("user_id", msg.from.id)
+      .single();
+
+    const payerLabel = qrRecord?.display_name || senderName;
+    const whoPaysLine =
+      mentions.length > 0
+        ? `*Each person owes:* $${perPerson} (${mentions.join(", ")})`
+        : `*Each person owes:* $${perPerson} (split ${totalPeople} ways)`;
+
+    const summaryCaption =
+      `🍽️ *Lunch Bill Split*\n` +
+      `• *Paid by:* ${payerLabel}\n` +
+      `• *Total:* $${totalAmount.toFixed(2)} ÷ ${totalPeople} people\n` +
+      `• ${whoPaysLine}`;
+
+    if (qrRecord?.qr_file_id) {
+      await sendTelegramPhoto(msg.chat.id, qrRecord.qr_file_id, summaryCaption);
+    } else {
+      await sendTelegramMessage(
+        msg.chat.id,
+        `${summaryCaption}\n\n⚠️ _${payerLabel} hasn't saved a QR yet. Send your QR photo with caption_ \`/setqr\` _so members can scan next time!_`
+      );
+    }
+
+    return NextResponse.json({ ok: true });
+  }
+  
 
   return NextResponse.json({ ok: true });
 }

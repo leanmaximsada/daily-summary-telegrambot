@@ -93,3 +93,25 @@ ${transcript}`,
 
   return response.text || "Could not generate an answer.";
 }
+
+export async function sendTelegramPhoto(
+  chatId: number | string,
+  photoFileId: string,
+  caption: string
+) {
+  const token = process.env.TELEGRAM_BOT_TOKENS!;
+  const res = await fetch(`https://api.telegram.org/bot${token}/sendPhoto`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      chat_id: chatId,
+      photo: photoFileId,
+      caption,
+      parse_mode: "Markdown",
+    }),
+  });
+
+  if (!res.ok) {
+    console.error("Failed to send Telegram photo:", await res.text());
+  }
+}
