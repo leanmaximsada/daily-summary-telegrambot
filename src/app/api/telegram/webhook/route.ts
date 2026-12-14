@@ -28,8 +28,20 @@ export async function POST(req: NextRequest) {
   const targetGroupId = isGroup ? msg.chat.id : process.env.TARGET_GROUP_CHAT_ID!;
 
   // 1. Handle /today
+  // if (isTodayCommand) {
+  //   if (senderId !== process.env.ALLOWED_ADMIN_USER_ID) {
+  //     await sendTelegramMessage(msg.chat.id, "Unauthorized.");
+  //     return NextResponse.json({ ok: true });
+  //   }
+
+  //   const summary = await generateTodaySummary(targetGroupId);
+  //   await sendTelegramMessage(msg.chat.id, `*Today's Group Summary:*\n\n${summary}`);
+  //   return NextResponse.json({ ok: true });
+  // }
+
+    // 1. Handle /today (open to all members inside the group; admin-only in private DMs)
   if (isTodayCommand) {
-    if (senderId !== process.env.ALLOWED_ADMIN_USER_ID) {
+    if (!isGroup && senderId !== process.env.ALLOWED_ADMIN_USER_ID) {
       await sendTelegramMessage(msg.chat.id, "Unauthorized.");
       return NextResponse.json({ ok: true });
     }
@@ -38,6 +50,7 @@ export async function POST(req: NextRequest) {
     await sendTelegramMessage(msg.chat.id, `*Today's Group Summary:*\n\n${summary}`);
     return NextResponse.json({ ok: true });
   }
+
 
   // 2. Handle /ask <your question>
   if (askMatch) {
