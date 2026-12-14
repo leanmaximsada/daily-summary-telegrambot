@@ -119,7 +119,7 @@ export async function sendTelegramPhoto(
 const GROUP_DIRECTORY = `
 Group Name: SKY INDEPENDENT (Friends group in Phnom Penh)
 Members & Roles:
-- LEAN Maximsada: Group admin, IT & English student, creator of this bot.
+- LEAN Maximsada(លាន មែកស៊ីមសាដា), Max(មែក): Group admin, IT & English student, creator of this bot.
 - TITH PHANITH (ទិត្យ ផានិត): The group's lawyer ("Mr. Lawyer").
 - Roeung Sithai: Studies/affiliated with NUM.
 - Samon Sok: Nickname/title "Mogha Purisa, English teacher".
@@ -130,23 +130,69 @@ Members & Roles:
 - Piseth: Title "BA KuLen".
 `;
 
-export async function chatWithBot(senderName: string, userMessage: string): Promise<string> {
+export async function chatWithBot(
+  chatId: number | string,
+  senderName: string,
+  userMessage: string
+): Promise<string> {
   try {
-    return await generateWithRetry({
-      contents: `${senderName} says: ${userMessage}`,
+    // 1. Fetch recent conversation history for this chat
+    const { data: recentRows } = await supabase
+      .from("chat_history")
+      .select("role, sender_name, content")
+      .eq("chat_id", chatId)
+      .order("created_at", { ascending: false })
+      .limit(16);
+
+    const historyLines = (recentRows || [])
+      .reverse()
+      .map((row) =>
+        row.role === "assistant"
+          ? `Bot: ${row.content}`
+          : `${row.sender_name}: ${row.content}`
+      )
+      .join("\n");
+
+    const promptWithMemory = historyLines
+      ? `Recent conversation in this chat:\n${historyLines}\n\nNew message from ${senderName}: ${userMessage}`
+      : `${senderName} says: ${userMessage}`;
+
+    // 2. Generate reply using your retry helper
+    const reply = await generateWithRetry({
+      contents: promptWithMemory,
       systemInstruction:
         "You are a warm, gentle, friendly, and polite AI assistant in the 'SKY INDEPENDENT' Telegram group chat in Phnom Penh. " +
         "Always speak kindly, respectfully, and with light, wholesome humor—never roast, mock, or use harsh sarcasm. " +
         "Keep replies concise (2–4 short sentences) and match the user's language (English or Khmer). " +
+        "Remember earlier messages in the conversation history above when answering follow-up questions. " +
         "Use the member directory below whenever someone asks about people in the group:\n" +
         GROUP_DIRECTORY,
       temperature: 0.7,
     });
+
+    // 3. Save user turn + bot reply to Supabase
+    await supabase.from("chat_history").insert([
+      {
+        chat_id: chatId,
+        role: "user",
+        sender_name: senderName,
+        content: userMessage,
+      },
+      {
+        chat_id: chatId,
+        role: "assistant",
+        sender_name: "Admin Sky Independent",
+        content: reply,
+      },
+    ]);
+
+    return reply;
   } catch (err) {
     console.error("chatWithBot Gemini error:", err);
     return "Sorry, Gemini is a bit busy right now. Please try again in a few seconds!";
   }
 }
+
 
 
 async function generateWithRetry(params: {

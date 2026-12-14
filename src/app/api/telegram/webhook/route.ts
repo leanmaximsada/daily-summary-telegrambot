@@ -85,8 +85,9 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ ok: true });
     }
 
-    const reply = await chatWithBot(senderName, prompt);
+    const reply = await chatWithBot(msg.chat.id, senderName, prompt);
     await sendTelegramMessage(msg.chat.id, reply);
+
     return NextResponse.json({ ok: true });
   }
 
