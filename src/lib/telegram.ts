@@ -118,7 +118,7 @@ export async function sendTelegramPhoto(
 
 export async function chatWithBot(senderName: string, userMessage: string): Promise<string> {
   const response = await ai.models.generateContent({
-    model: "gemini-2.5-flash",
+    model: "gemini-3.5-flash-lite",
     contents: `${senderName} says: ${userMessage}`,
     config: {
       systemInstruction:
