@@ -59,14 +59,23 @@ export async function POST(req: NextRequest) {
 
   // 3. Log regular group messages
   if (isGroup) {
-    await supabase.from("telegram_messages").insert({
+    const { error } = await supabase.from("telegram_messages").insert({
       chat_id: msg.chat.id,
       chat_title: msg.chat.title || null,
       message_id: msg.message_id,
       sender_name: senderName,
       text,
     });
+
+    if (error) {
+      console.error("Supabase insert failed:", {
+        chatId: msg.chat.id,
+        chatType,
+        error,
+      });
+    }
   }
+
 
   return NextResponse.json({ ok: true });
 }
