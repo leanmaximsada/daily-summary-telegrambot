@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { supabase, sendTelegramMessage, generateTodaySummary, askGroupChat, sendTelegramPhoto } from "@/lib/telegram";
+import { supabase, sendTelegramMessage, generateTodaySummary, askGroupChat, sendTelegramPhoto, chatWithBot } from "@/lib/telegram";
 
 export async function POST(req: NextRequest) {
   const secret = req.headers.get("x-telegram-bot-api-secret-token");
@@ -56,6 +56,30 @@ export async function POST(req: NextRequest) {
     await sendTelegramMessage(msg.chat.id, answer);
     return NextResponse.json({ ok: true });
   }
+
+    // 2.7 Handle /chat <anything> (open to all group members for fun Q&A)
+  const botUsername = "mister32bot";
+  const isMentioned = new RegExp(`@${botUsername}\\b`, "i").test(trimmed);
+  const chatMatch = trimmed.match(/^\/chat(@\w+)?(?:\s+([\s\S]+))?$/i);
+
+  if (chatMatch || isMentioned) {
+    const prompt = chatMatch
+      ? chatMatch[2]?.trim()
+      : trimmed.replace(new RegExp(`@${botUsername}\\b`, "gi"), "").trim();
+
+    if (!prompt) {
+      await sendTelegramMessage(msg.chat.id, "Yeah? Ask me something crazy!");
+      return NextResponse.json({ ok: true });
+    }
+
+    const reply = await chatWithBot(senderName, prompt);
+    await sendTelegramMessage(msg.chat.id, reply);
+    return NextResponse.json({ ok: true });
+  }
+
+
+  
+  
 
   // 3. Log regular group messages
   if (isGroup) {

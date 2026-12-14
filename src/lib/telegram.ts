@@ -115,3 +115,19 @@ export async function sendTelegramPhoto(
     console.error("Failed to send Telegram photo:", await res.text());
   }
 }
+
+export async function chatWithBot(senderName: string, userMessage: string): Promise<string> {
+  const response = await ai.models.generateContent({
+    model: "gemini-2.5-flash",
+    contents: `${senderName} says: ${userMessage}`,
+    config: {
+      systemInstruction:
+        "You are a witty, playful, slightly sarcastic AI hanging out in a friends' Telegram group chat in Phnom Penh. " +
+        "Keep answers punchy, funny, and under 3–4 short sentences unless asked for more. " +
+        "Match the user's vibe (English, Khmer, or Hinglish/Khmer-English mix), roast gently when provoked, and never be boring.",
+      temperature: 0.9,
+    },
+  });
+
+  return response.text?.trim() || "My brain lagged—ask me again in 5 seconds.";
+}
