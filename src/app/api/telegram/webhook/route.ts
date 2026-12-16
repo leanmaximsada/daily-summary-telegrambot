@@ -80,7 +80,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ ok: true });
     }
 
-    // Check if the user mentioned someone in their /chat question
+    // Check if the user mentioned someone via @tag OR plain name in their /chat question
     let targetProfile: { display_name: string; bio: string | null; photo_file_id: string | null } | null = null;
 
     if (textMentionEntity?.user) {
@@ -97,7 +97,36 @@ export async function POST(req: NextRequest) {
         .eq("username", mentionedUsername)
         .maybeSingle();
       targetProfile = data;
+    } else {
+      // Fallback: match plain names (e.g. "who is Phanith?" or "tell me about Sithai")
+      const { data: allProfiles } = await supabase
+        .from("member_profiles")
+        .select("display_name, username, bio, photo_file_id");
+
+      if (allProfiles && allProfiles.length > 0) {
+        const lowerPrompt = prompt.toLowerCase();
+
+        targetProfile =
+          allProfiles.find((p) => {
+            // Check full display_name (without leading @)
+            const cleanName = p.display_name.replace(/^@/, "").trim().toLowerCase();
+            if (cleanName.length >= 3 && lowerPrompt.includes(cleanName)) return true;
+
+            // Check username without @
+            if (p.username && p.username.length >= 3 && lowerPrompt.includes(p.username.toLowerCase())) {
+              return true;
+            }
+
+            // Check individual name parts (e.g. "Phanith" from "TITH PHANITH" or "Sithai" from "Roeung Sithai")
+            const nameTokens = cleanName
+              .split(/[\s\-()]+/)
+              .filter((part: string) => part.length >= 3 && !["mr", "dr", "ms", "ba", "sp"].includes(part));
+
+            return nameTokens.some((token: string) => new RegExp(`\\b${token}\\b`, "i").test(lowerPrompt));
+          }) || null;
+      }
     }
+
 
     // Generate the AI response (passing any saved bio as extra context)
     const enrichedPrompt = targetProfile?.bio
