@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { supabase, sendTelegramMessage, generateTodaySummary, askGroupChat, sendTelegramPhoto, chatWithBot } from "@/lib/telegram";
+import { supabase, sendTelegramMessage, generateTodaySummary, askGroupChat, sendTelegramPhoto, chatWithBot, } from "@/lib/telegram";
 
 export async function POST(req: NextRequest) {
   const secret = req.headers.get("x-telegram-bot-api-secret-token");
@@ -15,6 +15,14 @@ export async function POST(req: NextRequest) {
   if (!text) return NextResponse.json({ ok: true });
 
   const trimmed = text.trim();
+      // Helper: extract mentioned @username or Telegram text_mention user_id
+  const entities = msg.entities || msg.caption_entities || [];
+  const textMentionEntity = entities.find((e: any) => e.type === "text_mention");
+  const mentionEntity = entities.find((e: any) => e.type === "mention");
+  const rawText = msg.text || msg.caption || "";
+  const mentionedUsername = mentionEntity
+    ? rawText.slice(mentionEntity.offset + 1, mentionEntity.offset + mentionEntity.length).toLowerCase()
+    : null;
   const chatType = msg.chat.type;
   const isGroup = chatType === "group" || chatType === "supergroup";
   const isTodayCommand = /^\/today(@\w+)?(\s|$)/i.test(trimmed);
@@ -75,21 +83,49 @@ export async function POST(req: NextRequest) {
   const isMentioned = new RegExp(`@${botUsername}\\b`, "i").test(trimmed);
   const chatMatch = trimmed.match(/^\/chat(@\w+)?(?:\s+([\s\S]+))?$/i);
 
-  if (chatMatch || isMentioned) {
-    const prompt = chatMatch
-      ? chatMatch[2]?.trim()
-      : trimmed.replace(new RegExp(`@${botUsername}\\b`, "gi"), "").trim();
-
+    if (chatMatch) {
+    const prompt = chatMatch[2]?.trim();
     if (!prompt) {
-      await sendTelegramMessage(msg.chat.id, "Yeah? Ask me something crazy!");
+      await sendTelegramMessage(msg.chat.id, "Ask me anything! Example: /chat who is @user1?");
       return NextResponse.json({ ok: true });
     }
 
-    const reply = await chatWithBot(msg.chat.id, senderName, prompt);
-    await sendTelegramMessage(msg.chat.id, reply);
+    // Check if the user mentioned someone in their /chat question
+    let targetProfile: { display_name: string; bio: string | null; photo_file_id: string | null } | null = null;
+
+    if (textMentionEntity?.user) {
+      const { data } = await supabase
+        .from("member_profiles")
+        .select("display_name, bio, photo_file_id")
+        .eq("user_id", textMentionEntity.user.id)
+        .maybeSingle();
+      targetProfile = data;
+    } else if (mentionedUsername) {
+      const { data } = await supabase
+        .from("member_profiles")
+        .select("display_name, bio, photo_file_id")
+        .eq("username", mentionedUsername)
+        .maybeSingle();
+      targetProfile = data;
+    }
+
+    // Generate the AI response (passing any saved bio as extra context)
+    const enrichedPrompt = targetProfile?.bio
+      ? `${prompt}\n[Profile info for ${targetProfile.display_name}: ${targetProfile.bio}]`
+      : prompt;
+
+    const reply = await chatWithBot(msg.chat.id, senderName, enrichedPrompt);
+
+    // If the mentioned person has a saved photo, send their photo with the AI description as the caption
+    if (targetProfile?.photo_file_id) {
+      await sendTelegramPhoto(msg.chat.id, targetProfile.photo_file_id, reply.slice(0, 1024));
+    } else {
+      await sendTelegramMessage(msg.chat.id, reply);
+    }
 
     return NextResponse.json({ ok: true });
   }
+
 
 
   
@@ -241,6 +277,87 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json({ ok: true });
   }
+
+
+
+  // 1. Handle /setphoto (send photo with caption "/setphoto" or "/setphoto @friend", or reply "/setphoto" to a photo)
+  if (/^\/setphoto(@\w+)?(\s|$)/i.test(trimmed)) {
+    const photos = msg.photo || msg.reply_to_message?.photo;
+    const highestResPhoto = Array.isArray(photos) ? photos[photos.length - 1] : null;
+
+    if (!highestResPhoto) {
+      await sendTelegramMessage(
+        msg.chat.id,
+        "Send a photo with caption /setphoto (or /setphoto @friend), or reply /setphoto to a photo."
+      );
+      return NextResponse.json({ ok: true });
+    }
+
+    // If admin tags someone (e.g. /setphoto @user1), save it for that friend; otherwise save for sender
+    const isAdminTagging =
+      senderId === process.env.ALLOWED_ADMIN_USER_ID && (textMentionEntity?.user || mentionedUsername);
+
+    if (isAdminTagging && textMentionEntity?.user) {
+      const targetUser = textMentionEntity.user;
+      const targetName = [targetUser.first_name, targetUser.last_name].filter(Boolean).join(" ");
+      await supabase.from("member_profiles").upsert({
+        user_id: targetUser.id,
+        username: targetUser.username?.toLowerCase() || null,
+        display_name: targetName,
+        photo_file_id: highestResPhoto.file_id,
+        updated_at: new Date().toISOString(),
+      });
+      await sendTelegramMessage(msg.chat.id, `Saved profile photo for ${targetName}!`);
+      return NextResponse.json({ ok: true });
+    }
+
+    if (isAdminTagging && mentionedUsername) {
+      // Check if we already have this username in member_profiles, otherwise create a placeholder ID
+      const { data: existing } = await supabase
+        .from("member_profiles")
+        .select("user_id, display_name")
+        .eq("username", mentionedUsername)
+        .maybeSingle();
+
+      await supabase.from("member_profiles").upsert({
+        user_id: existing?.user_id || Math.floor(Math.random() * 1000000000),
+        username: mentionedUsername,
+        display_name: existing?.display_name || `@${mentionedUsername}`,
+        photo_file_id: highestResPhoto.file_id,
+        updated_at: new Date().toISOString(),
+      });
+      await sendTelegramMessage(msg.chat.id, `Saved profile photo for @${mentionedUsername}!`);
+      return NextResponse.json({ ok: true });
+    }
+
+    // Default: save for the person who sent the command
+    await supabase.from("member_profiles").upsert({
+      user_id: msg.from.id,
+      username: msg.from.username?.toLowerCase() || null,
+      display_name: senderName,
+      photo_file_id: highestResPhoto.file_id,
+      updated_at: new Date().toISOString(),
+    });
+
+    await sendTelegramMessage(msg.chat.id, `Saved profile photo for ${senderName}!`);
+    return NextResponse.json({ ok: true });
+  }
+
+  // 2. Handle /setbio <info> (or admin: /setbio @friend <info>)
+  const setBioMatch = trimmed.match(/^\/setbio(@\w+)?\s+([\s\S]+)$/i);
+  if (setBioMatch) {
+    const bioContent = setBioMatch[2].trim();
+    await supabase.from("member_profiles").upsert({
+      user_id: msg.from.id,
+      username: msg.from.username?.toLowerCase() || null,
+      display_name: senderName,
+      bio: bioContent,
+      updated_at: new Date().toISOString(),
+    });
+    await sendTelegramMessage(msg.chat.id, `Updated bio for ${senderName}!`);
+    return NextResponse.json({ ok: true });
+  }
+
 
   
 
