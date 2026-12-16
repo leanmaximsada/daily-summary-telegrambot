@@ -200,7 +200,8 @@ async function generateWithRetry(params: {
   systemInstruction?: string;
   temperature?: number;
 }): Promise<string> {
-  const models = ["gemini-3.5-flash-lite", "gemini-2.5-flash", "gemini-2.5-flash-lite"];
+  // Prioritize your primary model first, then quick fallback models
+  const models = ["gemini-3.5-flash-lite", "gemini-2.5-flash", "gemini-2.0-flash"];
 
   for (const model of models) {
     for (let attempt = 1; attempt <= 2; attempt++) {
@@ -217,18 +218,26 @@ async function generateWithRetry(params: {
         const text = response.text?.trim();
         if (text) return text;
       } catch (err: any) {
-        const msg = String(err?.message || err);
-        const isTransient = msg.includes("503") || msg.includes("429") || msg.includes("high demand");
-        console.warn(`Gemini error on ${model} (attempt ${attempt}):`, msg);
+        const statusCode = Number(err?.status || err?.code || err?.error?.code || 0);
+        const msg = String(err?.message || err?.error?.message || err);
+        const isTransient =
+          statusCode === 429 ||
+          statusCode === 503 ||
+          statusCode === 500 ||
+          /429|503|high demand|overloaded|unavailable|quota|rate/i.test(msg);
+
+        console.warn(`Gemini error on ${model} (attempt ${attempt}, status ${statusCode}):`, msg);
 
         if (!isTransient) {
           throw err;
         }
-        await new Promise((r) => setTimeout(r, attempt * 1000));
+
+        // Short backoff so transient load spikes can clear without slowing the webhook
+        await new Promise((r) => setTimeout(r, attempt * 600));
       }
     }
   }
 
-  throw new Error("All Gemini model attempts failed due to high demand.");
+  throw new Error("All Gemini model attempts failed.");
 }
 
